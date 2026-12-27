@@ -4,6 +4,7 @@ using Microsoft.Azure.Functions.Worker;
 using Microsoft.Extensions.Logging;
 using MiDineroIA_Backend.Application.Interfaces;
 using MiDineroIA_Backend.CrossCutting.Auth;
+using MiDineroIA_Backend.CrossCutting.Helpers;
 using MiDineroIA_Backend.Domain.Interfaces;
 
 namespace MiDineroIA_Backend.Functions;
@@ -44,7 +45,7 @@ public class DashboardFn
             }
 
             // Obtener parámetros de query string
-            var now = DateTime.UtcNow;
+            var now = LocalClock.Now;
             int year = now.Year;
             int month = now.Month;
 
