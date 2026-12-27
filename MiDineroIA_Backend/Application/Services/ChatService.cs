@@ -82,7 +82,7 @@ public class ChatService : IChatService
     private async Task<ChatResponseDto> ProcessTextMessageAsync(int userId, string message)
     {
         // 1. Obtener fecha actual y categorías
-        var currentDate = DateTime.UtcNow.ToString("yyyy-MM-dd");
+        var currentDate = LocalClock.Now.ToString("yyyy-MM-dd");
         var categoriesJson = await _categoryRepository.GetCategoriesAsJsonAsync(userId);
 
         // 2. Guardar mensaje del usuario
@@ -184,7 +184,7 @@ public class ChatService : IChatService
             }
 
             // 7. Procesar con Claude (OCR prompt)
-            var currentDate = DateTime.UtcNow.ToString("yyyy-MM-dd");
+            var currentDate = LocalClock.Now.ToString("yyyy-MM-dd");
             var categoriesJson = await _categoryRepository.GetCategoriesAsJsonAsync(userId);
             
             ClaudeResponseDto claudeResponse;
@@ -221,7 +221,7 @@ public class ChatService : IChatService
 
             if (!DateTime.TryParse(transactionData.TransactionDate, out var transactionDate))
             {
-                transactionDate = DateTime.UtcNow.Date;
+                transactionDate = LocalClock.Now.Date;
             }
 
             var transaction = new Transaction
@@ -289,7 +289,7 @@ public class ChatService : IChatService
                 TransactionId = savedTransaction.Id,
                 Message = claudeResponse.Message,
                 Data = responseData,
-                NeedsConfirmation = claudeResponse.NeedsConfirmation,
+                NeedsConfirmation = true, // la transacción siempre se crea sin confirmar
                 BudgetInfo = budgetInfo
             };
         }
@@ -334,15 +334,48 @@ public class ChatService : IChatService
     public async Task<List<ChatMessageDto>> GetHistoryAsync(int userId, int page, int pageSize)
     {
         var messages = await _chatRepository.GetHistoryAsync(userId, page, pageSize);
-        
-        return messages.Select(m => new ChatMessageDto
+
+        var result = new List<ChatMessageDto>();
+        foreach (var m in messages)
         {
-            Id = m.Id,
-            MessageType = m.MessageType,
-            Content = m.Content,
-            ImageUrl = m.ImageUrl,
-            CreatedAt = m.CreatedAt
-        }).ToList();
+            var tx = m.Transactions.FirstOrDefault();
+            TransactionInfoDto? txDto = null;
+
+            if (tx != null)
+            {
+                txDto = new TransactionInfoDto
+                {
+                    Id = tx.Id,
+                    Amount = tx.Amount,
+                    Description = tx.Description,
+                    Merchant = tx.Merchant,
+                    CategoryId = tx.CategoryId,
+                    CategoryName = tx.Category?.Name ?? string.Empty,
+                    GroupName = tx.Category?.CategoryGroup?.Name ?? string.Empty,
+                    TransactionDate = tx.TransactionDate,
+                    Source = tx.Source,
+                    IsConfirmed = tx.IsConfirmed
+                };
+            }
+
+            string? imageUrl = null;
+            if (!string.IsNullOrEmpty(m.ImageUrl))
+            {
+                try { imageUrl = await _blobService.GetSasUrlAsync(m.ImageUrl); }
+                catch { imageUrl = m.ImageUrl; }
+            }
+
+            result.Add(new ChatMessageDto
+            {
+                Id = m.Id,
+                MessageType = m.MessageType,
+                Content = m.Content,
+                ImageUrl = imageUrl,
+                CreatedAt = m.CreatedAt,
+                Transaction = txDto
+            });
+        }
+        return result;
     }
 
 
@@ -358,7 +391,7 @@ public class ChatService : IChatService
         // Parsear fecha de transacción
         if (!DateTime.TryParse(transactionData.TransactionDate, out var transactionDate))
         {
-            transactionDate = DateTime.UtcNow.Date;
+            transactionDate = LocalClock.Now.Date;
         }
 
         // Crear transacción con IsConfirmed = false
@@ -411,7 +444,7 @@ public class ChatService : IChatService
             TransactionId = savedTransaction.Id,
             Message = claudeResponse.Message,
             Data = responseData,
-            NeedsConfirmation = claudeResponse.NeedsConfirmation,
+            NeedsConfirmation = true, // la transacción siempre se crea sin confirmar
             BudgetInfo = budgetInfo
         };
     }
@@ -426,7 +459,7 @@ public class ChatService : IChatService
             return CreateErrorResponse("No pude extraer los datos del presupuesto. Por favor, reformula tu mensaje.");
         }
 
-        var now = DateTime.UtcNow;
+        var now = LocalClock.Now;
         var savedBudgets = new List<BudgetItemDto>();
 
         foreach (var budget in budgetData.Budgets)
@@ -470,7 +503,7 @@ public class ChatService : IChatService
         // Si es MONTHLY_SUMMARY, consultar datos reales
         if (queryType == "MONTHLY_SUMMARY")
         {
-            var now = DateTime.UtcNow;
+            var now = LocalClock.Now;
             var (totalIncome, totalExpenses) = await _transactionRepository.GetMonthlySummaryAsync(
                 userId, now.Year, now.Month);
             
@@ -514,7 +547,7 @@ public class ChatService : IChatService
         // Si es BUDGET_STATUS, consultar datos reales del presupuesto
         if (queryType == "BUDGET_STATUS" && queryData?.CategoryId > 0)
         {
-            var now = DateTime.UtcNow;
+            var now = LocalClock.Now;
             var budgetStatus = await _budgetRepository.GetBudgetStatusAsync(
                 userId, queryData.CategoryId.Value, now.Year, now.Month);
 
@@ -565,9 +598,8 @@ public class ChatService : IChatService
         // Si es CATEGORY_DETAIL, consultar gasto real de la categoría
         if (queryType == "CATEGORY_DETAIL" && queryData?.CategoryId > 0)
         {
-            var now = DateTime.UtcNow;
-            var budgetStatus = await _budgetRepository.GetBudgetStatusAsync(
-                userId, queryData.CategoryId.Value, now.Year, now.Month);
+            var now = LocalClock.Now;
+            var budgetStatus = await _budgetRepository.GetBudgetStatusAsync(userId, queryData.CategoryId.Value, now.Year, now.Month);
 
             var categoryName = queryData.CategoryName ?? "la categoría";
             var monthName = GetSpanishMonthName(now.Month);
