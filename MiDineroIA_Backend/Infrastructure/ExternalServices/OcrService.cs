@@ -1,3 +1,4 @@
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -56,15 +57,9 @@ public class OcrService : IOcrService
     {
         var analyzeUrl = $"{_endpoint}/vision/v3.2/read/analyze";
 
-        var requestBody = new { url = imageUrl };
-        var jsonContent = new StringContent(
-            JsonSerializer.Serialize(requestBody),
-            Encoding.UTF8,
-            "application/json");
-
         using var request = new HttpRequestMessage(HttpMethod.Post, analyzeUrl);
         request.Headers.Add("Ocp-Apim-Subscription-Key", _apiKey);
-        request.Content = jsonContent;
+        request.Content = await CreateImageContentAsync(imageUrl);
 
         var response = await _httpClient.SendAsync(request);
 
@@ -83,6 +78,26 @@ public class OcrService : IOcrService
         }
 
         return operationLocations.First();
+    }
+
+
+    /// <summary>
+    /// Azure descarga la imagen desde su URL, pero no puede alcanzar el emulador local (Azurite).
+    /// En ese caso se envían los bytes de la imagen directamente.
+    /// </summary>
+    private async Task<HttpContent> CreateImageContentAsync(string imageUrl)
+    {
+        if (new Uri(imageUrl).IsLoopback)
+        {
+            var imageContent = new ByteArrayContent(await _httpClient.GetByteArrayAsync(imageUrl));
+            imageContent.Headers.ContentType = new MediaTypeHeaderValue("application/octet-stream");
+            return imageContent;
+        }
+
+        return new StringContent(
+            JsonSerializer.Serialize(new { url = imageUrl }),
+            Encoding.UTF8,
+            "application/json");
     }
 
 

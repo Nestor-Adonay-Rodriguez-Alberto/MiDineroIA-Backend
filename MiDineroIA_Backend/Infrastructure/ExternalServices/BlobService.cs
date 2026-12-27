@@ -82,16 +82,8 @@ public class BlobService : IBlobService
  
     public Task<string> GetSasUrlAsync(string blobUrl)
     {
-        // Extraer el nombre del blob de la URL
-        var uri = new Uri(blobUrl);
-        var blobName = uri.AbsolutePath.TrimStart('/');
-        
-        // Remover el nombre del contenedor del path
-        var containerName = _containerClient.Name;
-        if (blobName.StartsWith($"{containerName}/", StringComparison.OrdinalIgnoreCase))
-        {
-            blobName = blobName.Substring(containerName.Length + 1);
-        }
+        // Extraer el nombre del blob de la URL (soporta Azure y el emulador Azurite)
+        var blobName = new BlobUriBuilder(new Uri(blobUrl)).BlobName;
 
         var blobClient = _containerClient.GetBlobClient(blobName);
 
